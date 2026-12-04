@@ -1,3 +1,4 @@
+import { readFileSync, unlinkSync } from "node:fs";
 import fs from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
@@ -27,6 +28,64 @@ type PendingRequest = {
 const pending = new Map<number, PendingRequest>();
 let activeSocket: net.Socket | null = null;
 let nextRequestId = 1;
+let serverLockPath: string | null = null;
+
+async function acquireServerLock(): Promise<void> {
+  await fs.mkdir(STATE_DIR, { recursive: true, mode: 0o700 });
+  const candidate = path.join(STATE_DIR, "mcp-server.lock");
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await fs.writeFile(candidate, String(process.pid), {
+        flag: "wx",
+        mode: 0o600,
+      });
+      serverLockPath = candidate;
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw error;
+      }
+
+      const existingPid = Number(
+        (await fs.readFile(candidate, "utf8")).trim(),
+      );
+      if (Number.isInteger(existingPid) && existingPid > 0) {
+        try {
+          process.kill(existingPid, 0);
+          throw new Error(
+            `Another OpenNanobanana MCP server is already running (PID ${existingPid}). Close duplicate OpenCode sessions or restart them so only one MCP server owns the bridge socket.`,
+          );
+        } catch (processError) {
+          if (
+            processError instanceof Error &&
+            processError.message.includes("already running")
+          ) {
+            throw processError;
+          }
+          // Stale lock; remove it and try once more.
+        }
+      }
+      await fs.rm(candidate, { force: true });
+    }
+  }
+
+  throw new Error("Could not acquire the OpenNanobanana MCP server lock.");
+}
+
+function releaseServerLock(): void {
+  if (!serverLockPath) {
+    return;
+  }
+  try {
+    const current = readFileSync(serverLockPath, "utf8").trim();
+    if (current === String(process.pid)) {
+      unlinkSync(serverLockPath);
+    }
+  } catch {
+    // Best effort.
+  }
+}
 
 function rejectPending(error: Error): void {
   for (const request of pending.values()) {
@@ -193,21 +252,27 @@ function extensionFromBase64(base64: string): Buffer {
 }
 
 async function startBridgeServer(): Promise<net.Server> {
-  await fs.mkdir(STATE_DIR, { recursive: true, mode: 0o700 });
-  await fs.rm(SOCKET_PATH, { force: true });
+  await acquireServerLock();
 
-  const server = net.createServer(attachSocket);
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(SOCKET_PATH, () => {
-      server.off("error", reject);
-      resolve();
+  try {
+    await fs.rm(SOCKET_PATH, { force: true });
+
+    const server = net.createServer(attachSocket);
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(SOCKET_PATH, () => {
+        server.off("error", reject);
+        resolve();
+      });
     });
-  });
 
-  await fs.chmod(SOCKET_PATH, 0o600);
-  log(`Bridge listening on ${SOCKET_PATH}`);
-  return server;
+    await fs.chmod(SOCKET_PATH, 0o600);
+    log(`Bridge listening on ${SOCKET_PATH}`);
+    return server;
+  } catch (error) {
+    releaseServerLock();
+    throw error;
+  }
 }
 
 const bridgeServer = await startBridgeServer();
@@ -332,8 +397,10 @@ async function shutdown(): Promise<void> {
   activeSocket?.destroy();
   await new Promise<void>((resolve) => bridgeServer.close(() => resolve()));
   await fs.rm(SOCKET_PATH, { force: true }).catch(() => undefined);
+  releaseServerLock();
   process.exit(0);
 }
 
+process.once("exit", releaseServerLock);
 process.once("SIGINT", () => void shutdown());
 process.once("SIGTERM", () => void shutdown());

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
@@ -135,6 +136,43 @@ try {
   assert.equal(failurePayload.error.code, "GEMINI_RATE_LIMITED");
   assert.equal(failurePayload.error.retryable, true);
   assert.match(failurePayload.error.message, /reached your limit/i);
+
+  const duplicate = spawn(
+    process.execPath,
+    [path.join(root, "mcp-server", "dist", "mcp-server.js")],
+    {
+      cwd: root,
+      env: { ...process.env, XDG_STATE_HOME: tempStateHome },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let duplicateStderr = "";
+  duplicate.stderr.on("data", (chunk) => {
+    duplicateStderr += chunk.toString();
+  });
+  const duplicateExit = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      duplicate.kill();
+      reject(new Error("Duplicate MCP server did not exit after singleton rejection."));
+    }, 5000);
+    duplicate.once("error", reject);
+    duplicate.once("exit", (code) => {
+      clearTimeout(timeout);
+      resolve(code);
+    });
+  });
+  assert.notEqual(duplicateExit, 0);
+  assert.match(duplicateStderr, /already running/i);
+
+  const stillAlive = await client.callTool({
+    name: "opennanobanana_generate_image",
+    arguments: {
+      prompt: "still alive",
+      output_path: outputPath,
+      aspect_ratio: "1:1",
+    },
+  });
+  assert.equal(stillAlive.isError, undefined);
 
   console.log("Bridge smoke test passed.");
 } finally {

@@ -257,6 +257,8 @@ Re-run the installer if the project moved:
 npm run install:host -- --opencode
 ```
 
+If you use multiple OpenCode sessions or windows, restart the older sessions. Only one OpenNanobanana MCP server can own the bridge socket; duplicate servers now exit with a clear singleton-lock error instead of stealing the socket.
+
 ### `Specified native messaging host not found`
 
 Re-run the installer with the correct Chrome user data directory:
