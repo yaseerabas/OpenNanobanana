@@ -1,0 +1,31 @@
+{
+  "name": "opennanobanana",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenNanobanana is a local MCP server and Chrome extension for generating images through a logged-in Gemini session.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yaseerabas/OpenNanobanana.git"
+  },
+  "workspaces": [
+    "extension",
+    "mcp-server"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace extension && npm run build --workspace mcp-server",
+    "dev": "npm run dev --workspace mcp-server",
+    "start": "npm run start --workspace mcp-server",
+    "dev:browser": "node scripts/launch-dev-browser.mjs",
+    "install:host": "node scripts/install.mjs",
+    "package:extension": "npm run package --workspace extension",
+    "setup": "npm run build && node scripts/install.mjs",
+    "test:bridge": "node scripts/test-bridge.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

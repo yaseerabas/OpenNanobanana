@@ -1,0 +1,25 @@
+{
+  "name": "@opennanobanana/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenNanobanana MCP server and native messaging host for Gemini image generation.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/mcp-server.ts",
+    "start": "node dist/mcp-server.js",
+    "native-host": "node dist/native-host.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
