@@ -163,6 +163,24 @@ test("applies every supported non-square aspect ratio", async (browser) => {
   }
 });
 
+test("works when Gemini leaves the aspect-ratio panel open", async (browser) => {
+  const page = await createMockPage(browser, { menu: "sticky" });
+  try {
+    const response = await sendRequest(page, {
+      prompt: "A sticky aspect-ratio panel prompt",
+      aspect_ratio: "3:4",
+    });
+
+    assert.equal(response.ok, true, response.error);
+    const selectedAspectRatio = await page.evaluate(
+      () => window.__selectedAspectRatio,
+    );
+    assert.equal(selectedAspectRatio, "3:4");
+  } finally {
+    await page.close();
+  }
+});
+
 test("supports textarea prompt editors", async (browser) => {
   const page = await createMockPage(browser, { editor: "textarea" });
   try {

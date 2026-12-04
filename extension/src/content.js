@@ -185,11 +185,13 @@
 
     await waitFor(
       () =>
-        option.getAttribute("aria-checked") === "true" ||
-        (!isVisible(option) &&
-          !findByText('[role="dialog"], [role="menu"]', "Aspect ratio")),
+        [...document.querySelectorAll('[role="menuitemradio"]')].some(
+          (element) =>
+            textOf(element) === aspectRatio &&
+            element.getAttribute("aria-checked") === "true",
+        ),
       5000,
-      "the aspect-ratio menu to close",
+      "the aspect-ratio selection",
     );
   }
 

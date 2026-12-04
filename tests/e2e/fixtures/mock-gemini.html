@@ -87,7 +87,9 @@
             for (const item of aspectMenu.querySelectorAll('[role="menuitemradio"]')) {
               item.setAttribute("aria-checked", String(item === option));
             }
-            aspectMenu.hidden = true;
+            if (params.get("menu") !== "sticky") {
+              aspectMenu.hidden = true;
+            }
           });
         }
 
