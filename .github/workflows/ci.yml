@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build packages
+        run: npm run build
+
+      - name: Run unit and bridge tests
+        run: npm test
+
+      - name: Run browser E2E tests
+        run: npm run test:e2e
+
+      - name: Install Xvfb
+        run: |
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb
+          fi
+
+      - name: Run full-chain E2E test
+        run: xvfb-run -a npm run test:e2e:chain
+
+      - name: Verify installer and doctor
+        run: |
+          mkdir -p "$RUNNER_TEMP/opennanobanana-chrome-profile"
+          node scripts/install.mjs --profile "$RUNNER_TEMP/opennanobanana-chrome-profile" --no-opencode
+          npm run doctor -- --profile "$RUNNER_TEMP/opennanobanana-chrome-profile" --json
+
+      - name: Package extension
+        run: npm run package:extension
+
+      - name: Audit dependencies
+        run: npm audit --omit=dev
+
+      - name: Upload extension artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: opennanobanana-extension
+          path: extension/dist/opennanobanana-extension.zip
+          if-no-files-found: ignore

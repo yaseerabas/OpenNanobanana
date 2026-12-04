@@ -117,7 +117,15 @@ This writes `extension/dist/opennanobanana-extension.zip`. Unzip it before choos
 
 ### 4. Verify
 
-For OpenCode:
+Run the diagnostic command:
+
+```bash
+npm run doctor
+```
+
+It checks Node, Chrome, extension and MCP builds, the native-host manifest, bridge socket permissions, and OpenCode registration.
+
+For OpenCode, also run:
 
 ```bash
 opencode mcp list
@@ -185,6 +193,20 @@ Successful result:
 
 ## Troubleshooting
 
+Start with the diagnostic command:
+
+```bash
+npm run doctor
+```
+
+For a custom Chrome profile:
+
+```bash
+npm run doctor -- --profile "/path/to/chrome-user-data"
+```
+
+Use `--json` for machine-readable output.
+
 ### `The OpenNanobanana Chrome extension is not connected`
 
 Make sure:
@@ -233,7 +255,7 @@ npm run build
 npm test
 ```
 
-`test:bridge` runs an isolated MCP/socket smoke test and does not touch the real bridge socket. `test:extension` checks the extension permission surface and content-script request validation.
+`test:bridge` runs an isolated MCP/socket smoke test and does not touch the real bridge socket. `test:extension` checks the extension permission surface and content-script request validation. `test:doctor` verifies the diagnostic command against temporary installations.
 
 Run the browser E2E suite against a deterministic mock Gemini page:
 
@@ -268,7 +290,7 @@ extension/          Independent Chrome extension package
 mcp-server/         Independent MCP server package
   src/              MCP server, native host, and protocol source
   dist/             Built JavaScript
-scripts/            Shared installer, dev browser launcher, and bridge test
+scripts/            Installer, doctor, dev browser launcher, and tests
 OpenNanobanana.jpg   Project logo
 package.json        npm workspace commands
 ```
