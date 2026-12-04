@@ -174,7 +174,7 @@
 
     const alreadyActive =
       findByText("h1, h2", "Create images", true) ||
-      findByText("button", "Aspect ratio", true);
+      findByText("button", "Aspect ratio");
     if (alreadyActive) {
       return;
     }
@@ -211,7 +211,7 @@
     }
 
     const button = await waitFor(
-      () => findByText('button, [role="button"]', "Aspect ratio", true),
+      () => findByText('button, [role="button"]', "Aspect ratio"),
       10000,
       'the "Aspect ratio" button',
     );
@@ -229,12 +229,16 @@
     click(option);
 
     await waitFor(
-      () =>
-        [...document.querySelectorAll('[role="menuitemradio"]')].some(
-          (element) =>
-            textOf(element) === aspectRatio &&
-            element.getAttribute("aria-checked") === "true",
-        ),
+      () => {
+        const currentButton = findByText(
+          'button, [role="button"]',
+          "Aspect ratio",
+        );
+        const label =
+          currentButton?.getAttribute("aria-label") ||
+          accessibleText(currentButton);
+        return label.includes(aspectRatio);
+      },
       5000,
       "the aspect-ratio selection",
     );

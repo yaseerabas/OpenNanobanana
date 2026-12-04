@@ -52,6 +52,7 @@
         const composer = document.getElementById("composer");
         const aspectRatio = document.getElementById("aspect-ratio");
         const aspectMenu = document.getElementById("aspect-menu");
+        const aspectOptions = [...aspectMenu.children];
         const contentEditor = document.getElementById("editor-content");
         const textareaEditor = document.getElementById("editor-textarea");
         const send = document.getElementById("send");
@@ -78,16 +79,26 @@
         });
 
         aspectRatio.addEventListener("click", () => {
+          if (!aspectMenu.isConnected) {
+            document.body.append(aspectMenu);
+          }
+          aspectMenu.replaceChildren(...aspectOptions);
           aspectMenu.hidden = false;
         });
 
         for (const option of aspectMenu.querySelectorAll('[role="menuitemradio"]')) {
           option.addEventListener("click", () => {
             window.__selectedAspectRatio = option.dataset.ratio;
+            aspectRatio.setAttribute(
+              "aria-label",
+              `Aspect ratio, ${option.dataset.ratio}`,
+            );
             for (const item of aspectMenu.querySelectorAll('[role="menuitemradio"]')) {
               item.setAttribute("aria-checked", String(item === option));
             }
-            if (params.get("menu") !== "sticky") {
+            if (params.get("menu") === "remove") {
+              aspectMenu.remove();
+            } else if (params.get("menu") !== "sticky") {
               aspectMenu.hidden = true;
             }
           });

@@ -118,7 +118,11 @@ test("selects Create images and extracts a generated PNG", async (browser) => {
       aspect_ratio: "1:1",
     });
 
-    assert.equal(response.ok, true, response.error);
+    assert.equal(
+      response.ok,
+      true,
+      response.error ? JSON.stringify(response.error) : undefined,
+    );
     assert.equal(response.data.mime_type, "image/png");
     assert.equal(response.data.width, 512);
     assert.equal(response.data.height, 512);
@@ -149,7 +153,11 @@ test("applies every supported non-square aspect ratio", async (browser) => {
           aspect_ratio: aspectRatio,
         });
 
-        assert.equal(response.ok, true, response.error);
+        assert.equal(
+          response.ok,
+          true,
+          response.error ? JSON.stringify(response.error) : undefined,
+        );
         const selectedAspectRatio = await page.evaluate(
           () => window.__selectedAspectRatio,
         );
@@ -163,6 +171,28 @@ test("applies every supported non-square aspect ratio", async (browser) => {
   }
 });
 
+test("works when Gemini removes the aspect-ratio menu after selection", async (browser) => {
+  const page = await createMockPage(browser, { menu: "remove" });
+  try {
+    const response = await sendRequest(page, {
+      prompt: "A removed aspect-ratio menu prompt",
+      aspect_ratio: "4:3",
+    });
+
+    assert.equal(
+      response.ok,
+      true,
+      response.error ? JSON.stringify(response.error) : undefined,
+    );
+    const selectedAspectRatio = await page.evaluate(
+      () => window.__selectedAspectRatio,
+    );
+    assert.equal(selectedAspectRatio, "4:3");
+  } finally {
+    await page.close();
+  }
+});
+
 test("works when Gemini leaves the aspect-ratio panel open", async (browser) => {
   const page = await createMockPage(browser, { menu: "sticky" });
   try {
@@ -171,7 +201,11 @@ test("works when Gemini leaves the aspect-ratio panel open", async (browser) => 
       aspect_ratio: "3:4",
     });
 
-    assert.equal(response.ok, true, response.error);
+    assert.equal(
+      response.ok,
+      true,
+      response.error ? JSON.stringify(response.error) : undefined,
+    );
     const selectedAspectRatio = await page.evaluate(
       () => window.__selectedAspectRatio,
     );
@@ -190,7 +224,11 @@ test("supports textarea prompt editors", async (browser) => {
       aspect_ratio: "16:9",
     });
 
-    assert.equal(response.ok, true, response.error);
+    assert.equal(
+      response.ok,
+      true,
+      response.error ? JSON.stringify(response.error) : undefined,
+    );
     const enteredPrompt = await page.evaluate(() => window.__enteredPrompt);
     assert.equal(enteredPrompt, prompt);
   } finally {
@@ -206,7 +244,11 @@ test("does not treat error-like prompt text as a Gemini error", async (browser) 
       aspect_ratio: "1:1",
     });
 
-    assert.equal(response.ok, true, response.error);
+    assert.equal(
+      response.ok,
+      true,
+      response.error ? JSON.stringify(response.error) : undefined,
+    );
   } finally {
     await page.close();
   }
