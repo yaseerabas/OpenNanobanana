@@ -221,7 +221,9 @@ test("returns Gemini rate-limit errors", async (browser) => {
     });
 
     assert.equal(response.ok, false);
-    assert.match(response.error, /reached your limit/i);
+    assert.equal(response.error.code, "GEMINI_RATE_LIMITED");
+    assert.equal(response.error.retryable, true);
+    assert.match(response.error.message, /reached your limit/i);
   } finally {
     await page.close();
   }
@@ -236,8 +238,9 @@ test("reports Gemini UI drift clearly", async (browser) => {
     });
 
     assert.equal(response.ok, false);
-    assert.match(response.error, /Send message/);
-    assert.match(response.error, /UI|failed/i);
+    assert.equal(response.error.code, "GEMINI_UI_CHANGED");
+    assert.match(response.error.message, /Send message/);
+    assert.match(response.error.message, /UI|failed/i);
   } finally {
     await page.close();
   }
@@ -251,14 +254,16 @@ test("rejects invalid prompts and aspect ratios", async (browser) => {
       aspect_ratio: "1:1",
     });
     assert.equal(emptyPrompt.ok, false);
-    assert.match(emptyPrompt.error, /prompt/i);
+    assert.equal(emptyPrompt.error.code, "INVALID_REQUEST");
+    assert.match(emptyPrompt.error.message, /prompt/i);
 
     const invalidAspectRatio = await sendRequest(page, {
       prompt: "A test image",
       aspect_ratio: "2:3",
     });
     assert.equal(invalidAspectRatio.ok, false);
-    assert.match(invalidAspectRatio.error, /aspect ratio/i);
+    assert.equal(invalidAspectRatio.error.code, "INVALID_REQUEST");
+    assert.match(invalidAspectRatio.error.message, /aspect ratio/i);
   } finally {
     await page.close();
   }

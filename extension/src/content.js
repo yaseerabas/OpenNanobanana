@@ -8,6 +8,41 @@
   const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
   const MAX_PROMPT_LENGTH = 8000;
   const ALLOWED_ASPECT_RATIOS = ["1:1", "9:16", "3:4", "4:3", "16:9"];
+  const ERROR_CODES = {
+    INVALID_REQUEST: "INVALID_REQUEST",
+    GEMINI_UI_CHANGED: "GEMINI_UI_CHANGED",
+    GEMINI_TIMEOUT: "GEMINI_TIMEOUT",
+    GEMINI_RATE_LIMITED: "GEMINI_RATE_LIMITED",
+    GEMINI_ERROR: "GEMINI_ERROR",
+    IMAGE_TOO_LARGE: "IMAGE_TOO_LARGE",
+    INVALID_IMAGE: "INVALID_IMAGE",
+    UNSUPPORTED_IMAGE_TYPE: "UNSUPPORTED_IMAGE_TYPE",
+    IMAGE_DOWNLOAD_FAILED: "IMAGE_DOWNLOAD_FAILED",
+  };
+
+  class OpenNanobananaError extends Error {
+    constructor(code, message, retryable = false) {
+      super(message);
+      this.name = "OpenNanobananaError";
+      this.code = code;
+      this.retryable = retryable;
+    }
+  }
+
+  function normalizeError(error) {
+    if (error instanceof OpenNanobananaError) {
+      return {
+        code: error.code,
+        message: error.message,
+        retryable: error.retryable,
+      };
+    }
+    return {
+      code: ERROR_CODES.GEMINI_ERROR,
+      message: error instanceof Error ? error.message : String(error),
+      retryable: false,
+    };
+  }
 
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -88,13 +123,19 @@
 
   function click(element) {
     if (!element) {
-      throw new Error("Could not find the Gemini control to click.");
+      throw new OpenNanobananaError(
+        ERROR_CODES.GEMINI_UI_CHANGED,
+        "Could not find the Gemini control to click.",
+      );
     }
     if (
       ("disabled" in element && element.disabled) ||
       element.getAttribute("aria-disabled") === "true"
     ) {
-      throw new Error("The Gemini control is disabled.");
+      throw new OpenNanobananaError(
+        ERROR_CODES.GEMINI_UI_CHANGED,
+        "The Gemini control is disabled.",
+      );
     }
     element.scrollIntoView({ block: "center", inline: "center" });
     element.click();
@@ -116,7 +157,8 @@
       await sleep(250);
     }
 
-    throw new Error(
+    throw new OpenNanobananaError(
+      ERROR_CODES.GEMINI_UI_CHANGED,
       `Timed out waiting for ${description}.${
         lastError ? ` ${lastError.message}` : ""
       } Gemini may have changed its UI or the request may have failed.`,
@@ -162,7 +204,10 @@
 
   async function setAspectRatio(aspectRatio) {
     if (!ALLOWED_ASPECT_RATIOS.includes(aspectRatio)) {
-      throw new Error(`Unsupported aspect ratio: ${aspectRatio}`);
+      throw new OpenNanobananaError(
+        ERROR_CODES.INVALID_REQUEST,
+        `Unsupported aspect ratio: ${aspectRatio}`,
+      );
     }
 
     const button = await waitFor(
@@ -309,16 +354,50 @@
       ? normalizedBody.split(normalizedPrompt).join(" ")
       : normalizedBody;
     const knownErrors = [
-      "something went wrong",
-      "you've reached your limit",
-      "you’ve reached your limit",
-      "rate limit",
-      "unable to generate",
-      "can't generate images",
-      "cannot generate images",
-      "try again later",
+      {
+        text: "something went wrong",
+        code: ERROR_CODES.GEMINI_ERROR,
+        retryable: true,
+      },
+      {
+        text: "you've reached your limit",
+        code: ERROR_CODES.GEMINI_RATE_LIMITED,
+        retryable: true,
+      },
+      {
+        text: "you’ve reached your limit",
+        code: ERROR_CODES.GEMINI_RATE_LIMITED,
+        retryable: true,
+      },
+      {
+        text: "rate limit",
+        code: ERROR_CODES.GEMINI_RATE_LIMITED,
+        retryable: true,
+      },
+      {
+        text: "unable to generate",
+        code: ERROR_CODES.GEMINI_ERROR,
+        retryable: true,
+      },
+      {
+        text: "can't generate images",
+        code: ERROR_CODES.GEMINI_ERROR,
+        retryable: false,
+      },
+      {
+        text: "cannot generate images",
+        code: ERROR_CODES.GEMINI_ERROR,
+        retryable: false,
+      },
+      {
+        text: "try again later",
+        code: ERROR_CODES.GEMINI_ERROR,
+        retryable: true,
+      },
     ];
-    return knownErrors.find((message) => bodyText.includes(message)) || null;
+    return (
+      knownErrors.find((error) => bodyText.includes(error.text)) || null
+    );
   }
 
   function blobToBase64(blob) {
@@ -327,12 +406,23 @@
       reader.onload = () => {
         const result = reader.result;
         if (typeof result !== "string") {
-          reject(new Error("Could not read the generated image."));
+          reject(
+            new OpenNanobananaError(
+              ERROR_CODES.INVALID_IMAGE,
+              "Could not read the generated image.",
+            ),
+          );
           return;
         }
         resolve(result);
       };
-      reader.onerror = () => reject(new Error("Could not read the generated image."));
+      reader.onerror = () =>
+        reject(
+          new OpenNanobananaError(
+            ERROR_CODES.INVALID_IMAGE,
+            "Could not read the generated image.",
+          ),
+        );
       reader.readAsDataURL(blob);
     });
   }
@@ -347,7 +437,10 @@
       canvas.height = image.naturalHeight;
       const context = canvas.getContext("2d");
       if (!context) {
-        throw new Error("Could not create a canvas context.");
+        throw new OpenNanobananaError(
+          ERROR_CODES.INVALID_IMAGE,
+          "Could not create a canvas context.",
+        );
       }
       context.drawImage(image, 0, 0);
       dataUrl = canvas.toDataURL("image/png");
@@ -360,23 +453,33 @@
           signal: controller.signal,
         });
         if (!response.ok) {
-          throw new Error(
+          throw new OpenNanobananaError(
+            ERROR_CODES.IMAGE_DOWNLOAD_FAILED,
             `Could not download the generated image (HTTP ${response.status}).`,
+            true,
           );
         }
         const blob = await response.blob();
         if (!/^image\/(png|jpeg|webp)$/i.test(blob.type)) {
-          throw new Error(
+          throw new OpenNanobananaError(
+            ERROR_CODES.UNSUPPORTED_IMAGE_TYPE,
             `Gemini returned an unsupported image type: ${blob.type || "unknown"}`,
           );
         }
         if (blob.size > MAX_IMAGE_BYTES) {
-          throw new Error(`Generated image is too large (${blob.size} bytes).`);
+          throw new OpenNanobananaError(
+            ERROR_CODES.IMAGE_TOO_LARGE,
+            `Generated image is too large (${blob.size} bytes).`,
+          );
         }
         dataUrl = await blobToBase64(blob);
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") {
-          throw new Error("Timed out downloading the generated image.");
+          throw new OpenNanobananaError(
+            ERROR_CODES.IMAGE_DOWNLOAD_FAILED,
+            "Timed out downloading the generated image.",
+            true,
+          );
         }
         throw error;
       } finally {
@@ -386,7 +489,10 @@
 
     const comma = dataUrl.indexOf(",");
     if (comma === -1 || !dataUrl.startsWith("data:image/")) {
-      throw new Error("Could not encode the generated image.");
+      throw new OpenNanobananaError(
+        ERROR_CODES.INVALID_IMAGE,
+        "Could not encode the generated image.",
+      );
     }
 
     const mimeType = dataUrl.slice(5, comma).split(";")[0];
@@ -394,7 +500,10 @@
     const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
     const approximateBytes = Math.floor((base64.length * 3) / 4) - padding;
     if (approximateBytes > MAX_IMAGE_BYTES) {
-      throw new Error("Generated image is too large to transfer.");
+      throw new OpenNanobananaError(
+        ERROR_CODES.IMAGE_TOO_LARGE,
+        "Generated image is too large to transfer.",
+      );
     }
 
     return {
@@ -421,8 +530,10 @@
     while (Date.now() < deadline) {
       const error = findVisibleError(prompt);
       if (error) {
-        throw new Error(
-          `Gemini reported an error: "${error}". Open the Gemini tab for details or try again later.`,
+        throw new OpenNanobananaError(
+          error.code,
+          `Gemini reported an error: "${error.text}". Open the Gemini tab for details or try again later.`,
+          error.retryable,
         );
       }
 
@@ -446,8 +557,10 @@
       await sleep(500);
     }
 
-    throw new Error(
+    throw new OpenNanobananaError(
+      ERROR_CODES.GEMINI_TIMEOUT,
       "Gemini did not produce an image before the timeout. The Gemini tab was left open for inspection.",
+      true,
     );
   }
 
@@ -457,17 +570,24 @@
       typeof request.prompt !== "string" ||
       request.prompt.trim().length === 0
     ) {
-      throw new Error("Image prompt must be a non-empty string.");
+      throw new OpenNanobananaError(
+        ERROR_CODES.INVALID_REQUEST,
+        "Image prompt must be a non-empty string.",
+      );
     }
     if (request.prompt.length > MAX_PROMPT_LENGTH) {
-      throw new Error(
+      throw new OpenNanobananaError(
+        ERROR_CODES.INVALID_REQUEST,
         `Image prompt must be ${MAX_PROMPT_LENGTH} characters or fewer.`,
       );
     }
 
     const aspectRatio = request.aspect_ratio || "1:1";
     if (!ALLOWED_ASPECT_RATIOS.includes(aspectRatio)) {
-      throw new Error(`Unsupported aspect ratio: ${aspectRatio}`);
+      throw new OpenNanobananaError(
+        ERROR_CODES.INVALID_REQUEST,
+        `Unsupported aspect ratio: ${aspectRatio}`,
+      );
     }
 
     return {
@@ -502,7 +622,7 @@
       .catch((error) =>
         sendResponse({
           ok: false,
-          error: error instanceof Error ? error.message : String(error),
+          error: normalizeError(error),
         }),
       );
 

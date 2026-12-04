@@ -10,6 +10,12 @@ import {
   SOCKET_PATH,
   STATE_DIR,
 } from "./config.js";
+import {
+  ERROR_CODES,
+  OpenNanobananaError,
+  normalizeBridgeError,
+  toErrorResult,
+} from "./errors.js";
 import { encodeFrame, FrameDecoder, log, type BridgeMessage } from "./protocol.js";
 
 type PendingRequest = {
@@ -54,13 +60,7 @@ function handleBridgeMessage(message: BridgeMessage): void {
   clearTimeout(request.timer);
 
   if (message.ok === false) {
-    request.reject(
-      new Error(
-        typeof message.error === "string"
-          ? message.error
-          : "Gemini image generation failed.",
-      ),
-    );
+    request.reject(normalizeBridgeError(message.error));
     return;
   }
 
@@ -90,7 +90,8 @@ function attachSocket(socket: net.Socket): void {
     if (activeSocket === socket) {
       activeSocket = null;
       rejectPending(
-        new Error(
+        new OpenNanobananaError(
+          ERROR_CODES.DISCONNECTED,
           "The Chrome extension disconnected before the image was ready. Check the OpenNanobanana extension and try again.",
         ),
       );
@@ -112,7 +113,8 @@ async function waitForConnection(timeoutMs = 8_000): Promise<net.Socket> {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 
-  throw new Error(
+  throw new OpenNanobananaError(
+    ERROR_CODES.NOT_CONNECTED,
     "The OpenNanobanana Chrome extension is not connected. Open the Chrome profile where you installed the extension, make sure it is enabled, and approve native messaging if prompted.",
   );
 }
@@ -135,7 +137,8 @@ async function requestGeneration(input: {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(
-        new Error(
+        new OpenNanobananaError(
+          ERROR_CODES.GEMINI_TIMEOUT,
           `Gemini did not return an image within ${Math.round(
             input.timeoutMs / 1000,
           )} seconds. The Gemini tab was left open for inspection.`,
@@ -154,7 +157,10 @@ async function requestGeneration(input: {
         clearTimeout(request.timer);
         pending.delete(id);
         request.reject(
-          new Error(`Could not send the request to Chrome: ${error.message}`),
+          new OpenNanobananaError(
+            ERROR_CODES.BRIDGE_ERROR,
+            `Could not send the request to Chrome: ${error.message}`,
+          ),
         );
       }
     });
@@ -164,15 +170,22 @@ async function requestGeneration(input: {
 function extensionFromBase64(base64: string): Buffer {
   const normalized = base64.replace(/\s/g, "");
   if (!normalized) {
-    throw new Error("Gemini returned an empty image payload.");
+    throw new OpenNanobananaError(
+      ERROR_CODES.INVALID_IMAGE,
+      "Gemini returned an empty image payload.",
+    );
   }
 
   const bytes = Buffer.from(normalized, "base64");
   if (bytes.length === 0) {
-    throw new Error("Gemini returned an invalid image payload.");
+    throw new OpenNanobananaError(
+      ERROR_CODES.INVALID_IMAGE,
+      "Gemini returned an invalid image payload.",
+    );
   }
   if (bytes.length > MAX_IMAGE_BYTES) {
-    throw new Error(
+    throw new OpenNanobananaError(
+      ERROR_CODES.IMAGE_TOO_LARGE,
       `Generated image is too large (${bytes.length} bytes; maximum is ${MAX_IMAGE_BYTES} bytes).`,
     );
   }
@@ -209,7 +222,7 @@ mcpServer.registerTool(
   {
     title: "Generate an image with Gemini",
     description:
-      "Generate one image through the user's logged-in Google Gemini session using the OpenNanobanana Chrome extension. The image is saved to output_path and the absolute path is returned. Use this for website hero images, illustrations, mockups, and other visual assets.",
+      "Generate one image through the user's logged-in Google Gemini session using the OpenNanobanana Chrome extension. The image is saved to output_path and the absolute path is returned. Failures return a structured error with code, message, and retryable. Use this for website hero images, illustrations, mockups, and other visual assets.",
     inputSchema: {
       prompt: z
         .string()
@@ -245,25 +258,43 @@ mcpServer.registerTool(
 
       const data = response.data;
       if (!data || typeof data !== "object") {
-        throw new Error("The Chrome extension returned an invalid response.");
+        throw new OpenNanobananaError(
+          ERROR_CODES.BRIDGE_ERROR,
+          "The Chrome extension returned an invalid response.",
+        );
       }
 
       const image = data as Record<string, unknown>;
       if (typeof image.data_base64 !== "string") {
-        throw new Error("The Chrome extension did not return image data.");
+        throw new OpenNanobananaError(
+          ERROR_CODES.INVALID_IMAGE,
+          "The Chrome extension did not return image data.",
+        );
       }
 
       const mimeType =
         typeof image.mime_type === "string" ? image.mime_type : "image/png";
       if (!/^image\/(png|jpeg|webp)$/i.test(mimeType)) {
-        throw new Error(`Unsupported generated image type: ${mimeType}`);
+        throw new OpenNanobananaError(
+          ERROR_CODES.UNSUPPORTED_IMAGE_TYPE,
+          `Unsupported generated image type: ${mimeType}`,
+        );
       }
 
       const bytes = extensionFromBase64(image.data_base64);
-      await fs.mkdir(path.dirname(resolvedPath), { recursive: true });
-      const temporaryPath = `${resolvedPath}.${process.pid}.tmp`;
-      await fs.writeFile(temporaryPath, bytes);
-      await fs.rename(temporaryPath, resolvedPath);
+      try {
+        await fs.mkdir(path.dirname(resolvedPath), { recursive: true });
+        const temporaryPath = `${resolvedPath}.${process.pid}.tmp`;
+        await fs.writeFile(temporaryPath, bytes);
+        await fs.rename(temporaryPath, resolvedPath);
+      } catch (error) {
+        throw new OpenNanobananaError(
+          ERROR_CODES.OUTPUT_WRITE_FAILED,
+          `Could not write the generated image to ${resolvedPath}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
 
       const result = {
         ok: true,
@@ -285,12 +316,11 @@ mcpServer.registerTool(
         ],
       };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      log(`Generation failed: ${message}`);
-      return {
-        isError: true,
-        content: [{ type: "text", text: message }],
-      };
+      const result = toErrorResult(error);
+      const message =
+        error instanceof Error ? error.message : String(error);
+      log(`Generation failed [${error instanceof OpenNanobananaError ? error.code : ERROR_CODES.INTERNAL_ERROR}]: ${message}`);
+      return result;
     }
   },
 );

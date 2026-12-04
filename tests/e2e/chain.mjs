@@ -227,6 +227,23 @@ async function main() {
     "The successful generation tab should be closed.",
   );
 
+  const failure = await client.callTool({
+    name: "opennanobanana_generate_image",
+    arguments: {
+      prompt: "rate limit",
+      output_path: path.join(tempDir, "output", "chain-error.png"),
+      aspect_ratio: "1:1",
+    },
+  });
+  assert.equal(failure.isError, true, JSON.stringify(failure));
+  const failureText = failure.content.find((item) => item.type === "text")?.text;
+  assert.equal(typeof failureText, "string");
+  const failurePayload = JSON.parse(failureText);
+  assert.equal(failurePayload.ok, false);
+  assert.equal(failurePayload.error.code, "GEMINI_RATE_LIMITED");
+  assert.equal(failurePayload.error.retryable, true);
+  assert.match(failurePayload.error.message, /reached your limit/i);
+
   console.log("Full-chain E2E test passed.");
 }
 

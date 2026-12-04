@@ -112,7 +112,10 @@
               }),
             }).catch(() => undefined);
 
-            if (params.get("error") === "rate-limit") {
+            if (
+              params.get("error") === "rate-limit" ||
+              window.__enteredPrompt === "rate limit"
+            ) {
               const alert = document.createElement("div");
               alert.setAttribute("role", "alert");
               alert.textContent = "You've reached your limit";

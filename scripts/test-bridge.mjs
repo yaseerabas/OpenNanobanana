@@ -77,6 +77,20 @@ try {
   socket.on("data", (chunk) => {
     for (const message of decoder.push(chunk)) {
       if (message.type !== "generate_image") continue;
+      if (message.prompt === "rate limit") {
+        socket.write(
+          encode({
+            id: message.id,
+            ok: false,
+            error: {
+              code: "GEMINI_RATE_LIMITED",
+              message: "You've reached your limit.",
+              retryable: true,
+            },
+          }),
+        );
+        continue;
+      }
       socket.write(
         encode({
           id: message.id,
@@ -104,6 +118,24 @@ try {
   assert.equal(result.isError, undefined);
   const saved = await fs.readFile(outputPath);
   assert.equal(saved.toString("base64"), pngBase64);
+
+  const failure = await client.callTool({
+    name: "opennanobanana_generate_image",
+    arguments: {
+      prompt: "rate limit",
+      output_path: `${outputPath}.error.png`,
+      aspect_ratio: "1:1",
+    },
+  });
+  assert.equal(failure.isError, true);
+  const failureText = failure.content.find((item) => item.type === "text")?.text;
+  assert.equal(typeof failureText, "string");
+  const failurePayload = JSON.parse(failureText);
+  assert.equal(failurePayload.ok, false);
+  assert.equal(failurePayload.error.code, "GEMINI_RATE_LIMITED");
+  assert.equal(failurePayload.error.retryable, true);
+  assert.match(failurePayload.error.message, /reached your limit/i);
+
   console.log("Bridge smoke test passed.");
 } finally {
   await client?.close().catch(() => undefined);

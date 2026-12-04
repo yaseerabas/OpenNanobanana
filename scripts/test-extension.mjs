@@ -73,14 +73,17 @@ async function sendRequest(request) {
 
 const emptyPrompt = await sendRequest({ prompt: "   ", aspect_ratio: "1:1" });
 assert.equal(emptyPrompt.ok, false);
-assert.match(emptyPrompt.error, /prompt/i);
+assert.equal(emptyPrompt.error.code, "INVALID_REQUEST");
+assert.match(emptyPrompt.error.message, /prompt/i);
+assert.equal(emptyPrompt.error.retryable, false);
 
 const invalidAspectRatio = await sendRequest({
   prompt: "test image",
   aspect_ratio: "2:3",
 });
 assert.equal(invalidAspectRatio.ok, false);
-assert.match(invalidAspectRatio.error, /aspect ratio/i);
+assert.equal(invalidAspectRatio.error.code, "INVALID_REQUEST");
+assert.match(invalidAspectRatio.error.message, /aspect ratio/i);
 
 const backgroundScript = await fs.readFile(
   path.join(extensionDir, "src", "background.js"),
@@ -140,6 +143,7 @@ nativeMessageListener({
 });
 assert.equal(nativeMessages.length, 1);
 assert.equal(nativeMessages[0].ok, false);
-assert.match(nativeMessages[0].error, /invalid/i);
+assert.equal(nativeMessages[0].error.code, "INVALID_REQUEST");
+assert.match(nativeMessages[0].error.message, /invalid/i);
 
 console.log("Extension audit checks passed.");

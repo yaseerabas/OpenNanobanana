@@ -173,6 +173,42 @@ Successful result:
 }
 ```
 
+### Errors
+
+Failures return a structured error object:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "GEMINI_RATE_LIMITED",
+    "message": "You've reached your limit.",
+    "retryable": true
+  }
+}
+```
+
+| Code | Meaning |
+| --- | --- |
+| `INVALID_REQUEST` | Invalid prompt or aspect ratio. |
+| `NOT_CONNECTED` | The Chrome extension is not connected. |
+| `DISCONNECTED` | The extension disconnected during generation. |
+| `BUSY` | Another generation is already running. |
+| `GEMINI_RATE_LIMITED` | Gemini rate limit or quota error. |
+| `GEMINI_TIMEOUT` | Gemini did not finish in time. |
+| `GEMINI_UI_CHANGED` | A Gemini control or page structure changed. |
+| `GEMINI_ERROR` | Gemini returned a general generation error. |
+| `IMAGE_TOO_LARGE` | The generated image exceeds 32 MiB. |
+| `INVALID_IMAGE` | The image payload was missing or invalid. |
+| `UNSUPPORTED_IMAGE_TYPE` | The image was not PNG, JPEG, or WebP. |
+| `IMAGE_DOWNLOAD_FAILED` | The generated image could not be downloaded. |
+| `OUTPUT_WRITE_FAILED` | The image could not be written to `output_path`. |
+| `BRIDGE_ERROR` | The extension bridge returned an invalid response. |
+| `EXTENSION_ERROR` | An unexpected extension error occurred. |
+| `INTERNAL_ERROR` | An unexpected MCP server error occurred. |
+
+`retryable` indicates whether retrying later may help. OpenNanobanana does not retry automatically.
+
 ## Behavior and limits
 
 - One image is generated per MCP call.
