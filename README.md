@@ -243,6 +243,14 @@ npm run test:e2e
 
 It requires Google Chrome and exercises image-mode selection, aspect ratios, prompt entry, canvas extraction, Gemini errors, UI drift, and request validation.
 
+Run the full extension → native host → MCP server chain against a local mock Gemini page:
+
+```bash
+npm run test:e2e:chain
+```
+
+This test launches a temporary headful Chrome profile because Chrome extensions are not reliable in headless mode. It uses a temporary native-host manifest and does not touch your normal Chrome profile or Google account.
+
 An optional development browser launcher is available:
 
 ```bash

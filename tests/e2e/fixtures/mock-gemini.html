@@ -101,6 +101,15 @@
             window.__enteredPrompt =
               editorMode === "textarea" ? editor.value : editor.textContent;
 
+            await fetch("/report", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                prompt: window.__enteredPrompt,
+                aspect_ratio: window.__selectedAspectRatio,
+              }),
+            }).catch(() => undefined);
+
             if (params.get("error") === "rate-limit") {
               const alert = document.createElement("div");
               alert.setAttribute("role", "alert");
@@ -112,9 +121,18 @@
             await new Promise((resolve) => setTimeout(resolve, 50));
 
             generationCount += 1;
+            const dimensions = {
+              "1:1": [512, 512],
+              "9:16": [288, 512],
+              "3:4": [384, 512],
+              "4:3": [512, 384],
+              "16:9": [512, 288],
+            };
+            const [width, height] =
+              dimensions[window.__selectedAspectRatio] || dimensions["1:1"];
             const canvas = document.createElement("canvas");
-            canvas.width = 512;
-            canvas.height = 512;
+            canvas.width = width;
+            canvas.height = height;
             const context = canvas.getContext("2d");
             context.fillStyle = `hsl(${generationCount * 47} 70% 60%)`;
             context.fillRect(0, 0, canvas.width, canvas.height);
