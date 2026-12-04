@@ -6,15 +6,12 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApFcDszrA5tPEE7Ept+Clh3oyWN/3xsxAMzPdcDfBK8GwP9JrQD5NRyE/V0plefQctyNmWf/eFhmkSGbslbOUe2jR4CmG6MZI7zBznAoXyOe/v5dsEJalxBg9PoTowAEWzqmmkMNyuwqcLG/R5Ih2tfoW47XCYJtf5iv4zMXLJ5XXPFQeYltUBLO9xm+OJS6FFFyoGETAb5q7DGV3JaqEi6fiC8XdqKq7BOTtQvFmPbXx2GGNYD6wk9pcaYNe1HF9LexG7Sbn52lrTfPIpOY4eUqMrNsYS6/mB+rTS/DE8Qz0SP1xeIGTdBDaifhGirz/8/ibQ1+aNM2UsSJ9a5uu6wIDAQAB",
   "permissions": [
     "nativeMessaging",
-    "scripting",
-    "tabs",
-    "storage"
+    "scripting"
   ],
   "host_permissions": [
     "https://gemini.google.com/*",
     "https://*.googleusercontent.com/*",
-    "https://*.gstatic.com/*",
-    "https://*.google.com/*"
+    "https://*.gstatic.com/*"
   ],
   "background": {
     "service_worker": "background.js"

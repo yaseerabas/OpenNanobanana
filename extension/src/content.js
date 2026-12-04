@@ -6,6 +6,8 @@
 
   const GENERATION_TIMEOUT_MS = 240000;
   const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
+  const MAX_PROMPT_LENGTH = 8000;
+  const ALLOWED_ASPECT_RATIOS = ["1:1", "9:16", "3:4", "4:3", "16:9"];
 
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -13,6 +15,9 @@
 
   function isVisible(element) {
     if (!element || !(element instanceof HTMLElement)) {
+      return false;
+    }
+    if (element.hidden || element.getAttribute("aria-hidden") === "true") {
       return false;
     }
     const style = getComputedStyle(element);
@@ -33,10 +38,22 @@
   }
 
   function accessibleText(element) {
+    const labelledBy = (element?.getAttribute("aria-labelledby") || "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent || "")
+      .filter(Boolean);
+    const value =
+      element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement
+        ? element.value
+        : "";
+
     return [
       element?.getAttribute("aria-label"),
-      element?.getAttribute("title"),
+      ...labelledBy,
+      value,
       textOf(element),
+      element?.getAttribute("title"),
     ]
       .filter(Boolean)
       .join(" ")
@@ -58,6 +75,12 @@
   function click(element) {
     if (!element) {
       throw new Error("Could not find the Gemini control to click.");
+    }
+    if (
+      ("disabled" in element && element.disabled) ||
+      element.getAttribute("aria-disabled") === "true"
+    ) {
+      throw new Error("The Gemini control is disabled.");
     }
     element.scrollIntoView({ block: "center", inline: "center" });
     element.click();
@@ -124,8 +147,7 @@
   }
 
   async function setAspectRatio(aspectRatio) {
-    const allowed = ["1:1", "9:16", "3:4", "4:3", "16:9"];
-    if (!allowed.includes(aspectRatio)) {
+    if (!ALLOWED_ASPECT_RATIOS.includes(aspectRatio)) {
       throw new Error(`Unsupported aspect ratio: ${aspectRatio}`);
     }
 
@@ -148,9 +170,12 @@
     click(option);
 
     await waitFor(
-      () => !findByText('[role="dialog"]', "Aspect ratio"),
+      () =>
+        option.getAttribute("aria-checked") === "true" ||
+        (!isVisible(option) &&
+          !findByText('[role="dialog"], [role="menu"]', "Aspect ratio")),
       5000,
-      "the aspect-ratio dialog to close",
+      "the aspect-ratio menu to close",
     );
   }
 
@@ -162,30 +187,63 @@
     );
   }
 
+  function setNativeTextValue(element, value) {
+    if (element instanceof HTMLTextAreaElement) {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      )?.set;
+      if (setter) {
+        setter.call(element, value);
+      } else {
+        element.value = value;
+      }
+      return;
+    }
+
+    if (element instanceof HTMLInputElement) {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      if (setter) {
+        setter.call(element, value);
+      } else {
+        element.value = value;
+      }
+      return;
+    }
+
+    element.textContent = value;
+  }
+
   async function enterPrompt(prompt) {
     const editor = await waitFor(
       findPromptBox,
       15000,
       'the Gemini prompt textbox',
     );
+    const expectedText = prompt.slice(0, 40).toLowerCase();
 
     editor.focus();
     document.execCommand("selectAll", false);
     document.execCommand("delete", false);
     const inserted = document.execCommand("insertText", false, prompt);
 
-    if (!inserted || !accessibleText(editor).toLowerCase().includes(prompt.slice(0, 40).toLowerCase())) {
-      if (editor instanceof HTMLTextAreaElement) {
-        editor.value = prompt;
-      } else {
-        editor.textContent = prompt;
-      }
-      editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+    if (!inserted || !accessibleText(editor).toLowerCase().includes(expectedText)) {
+      setNativeTextValue(editor, prompt);
+      editor.dispatchEvent(
+        new InputEvent("input", {
+          bubbles: true,
+          inputType: "insertText",
+          data: prompt,
+        }),
+      );
       editor.dispatchEvent(new Event("change", { bubbles: true }));
     }
 
     await waitFor(
-      () => accessibleText(editor).toLowerCase().includes(prompt.slice(0, 40).toLowerCase()),
+      () => accessibleText(editor).toLowerCase().includes(expectedText),
       5000,
       "the prompt to be entered",
     );
@@ -222,8 +280,14 @@
       .sort((a, b) => b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight);
   }
 
-  function findVisibleError() {
-    const bodyText = (document.body?.innerText || "").toLowerCase();
+  function findVisibleError(prompt = "") {
+    const normalizedBody = (document.body?.innerText || "")
+      .replace(/\s+/g, " ")
+      .toLowerCase();
+    const normalizedPrompt = prompt.replace(/\s+/g, " ").trim().toLowerCase();
+    const bodyText = normalizedPrompt
+      ? normalizedBody.split(normalizedPrompt).join(" ")
+      : normalizedBody;
     const knownErrors = [
       "something went wrong",
       "you've reached your limit",
@@ -268,22 +332,36 @@
       context.drawImage(image, 0, 0);
       dataUrl = canvas.toDataURL("image/png");
     } catch {
-      const response = await fetch(source, { credentials: "include" });
-      if (!response.ok) {
-        throw new Error(
-          `Could not download the generated image (HTTP ${response.status}).`,
-        );
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      try {
+        const response = await fetch(source, {
+          credentials: "include",
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error(
+            `Could not download the generated image (HTTP ${response.status}).`,
+          );
+        }
+        const blob = await response.blob();
+        if (!/^image\/(png|jpeg|webp)$/i.test(blob.type)) {
+          throw new Error(
+            `Gemini returned an unsupported image type: ${blob.type || "unknown"}`,
+          );
+        }
+        if (blob.size > MAX_IMAGE_BYTES) {
+          throw new Error(`Generated image is too large (${blob.size} bytes).`);
+        }
+        dataUrl = await blobToBase64(blob);
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          throw new Error("Timed out downloading the generated image.");
+        }
+        throw error;
+      } finally {
+        clearTimeout(timeout);
       }
-      const blob = await response.blob();
-      if (!/^image\/(png|jpeg|webp)$/i.test(blob.type)) {
-        throw new Error(
-          `Gemini returned an unsupported image type: ${blob.type || "unknown"}`,
-        );
-      }
-      if (blob.size > MAX_IMAGE_BYTES) {
-        throw new Error(`Generated image is too large (${blob.size} bytes).`);
-      }
-      dataUrl = await blobToBase64(blob);
     }
 
     const comma = dataUrl.indexOf(",");
@@ -308,24 +386,39 @@
     };
   }
 
-  async function waitForGeneratedImage(previousSources) {
+  function isPermanentImageError(error) {
+    return (
+      error instanceof Error &&
+      /too large|unsupported image type|invalid image payload|empty image payload|could not encode|could not create a canvas context/i.test(
+        error.message,
+      )
+    );
+  }
+
+  async function waitForGeneratedImage(previousSources, prompt) {
     const deadline = Date.now() + GENERATION_TIMEOUT_MS;
 
     while (Date.now() < deadline) {
-      const error = findVisibleError();
+      const error = findVisibleError(prompt);
       if (error) {
         throw new Error(
           `Gemini reported an error: "${error}". Open the Gemini tab for details or try again later.`,
         );
       }
 
-      const image = collectCandidateImages(previousSources)[0];
-      if (image && image.complete) {
+      for (const image of collectCandidateImages(previousSources)) {
+        if (!image.complete) {
+          continue;
+        }
         try {
           return await imageToPayload(image);
-        } catch (fetchError) {
-          if (fetchError instanceof Error && fetchError.message.includes("HTTP")) {
-            throw fetchError;
+        } catch (imageError) {
+          if (
+            imageError instanceof Error &&
+            (imageError.message.includes("HTTP") ||
+              isPermanentImageError(imageError))
+          ) {
+            throw imageError;
           }
         }
       }
@@ -338,17 +431,45 @@
     );
   }
 
+  function validateRequest(request) {
+    if (
+      !request ||
+      typeof request.prompt !== "string" ||
+      request.prompt.trim().length === 0
+    ) {
+      throw new Error("Image prompt must be a non-empty string.");
+    }
+    if (request.prompt.length > MAX_PROMPT_LENGTH) {
+      throw new Error(
+        `Image prompt must be ${MAX_PROMPT_LENGTH} characters or fewer.`,
+      );
+    }
+
+    const aspectRatio = request.aspect_ratio || "1:1";
+    if (!ALLOWED_ASPECT_RATIOS.includes(aspectRatio)) {
+      throw new Error(`Unsupported aspect ratio: ${aspectRatio}`);
+    }
+
+    return {
+      prompt: request.prompt,
+      aspect_ratio: aspectRatio,
+    };
+  }
+
   async function generateImage(request) {
+    const validated = validateRequest(request);
     await ensureImageMode();
-    await setAspectRatio(request.aspect_ratio || "1:1");
+    await setAspectRatio(validated.aspect_ratio);
 
     const previousSources = new Set(
-      [...document.querySelectorAll("img")].map((image) => image.currentSrc || image.src),
+      [...document.querySelectorAll("img")].map(
+        (image) => image.currentSrc || image.src,
+      ),
     );
 
-    await enterPrompt(request.prompt);
+    await enterPrompt(validated.prompt);
     await submitPrompt();
-    return await waitForGeneratedImage(previousSources);
+    return await waitForGeneratedImage(previousSources, validated.prompt);
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

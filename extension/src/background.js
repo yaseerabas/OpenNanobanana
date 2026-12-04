@@ -1,6 +1,14 @@
 const NATIVE_HOST_NAME = "com.opennanobanana.bridge";
 const GEMINI_URL = "https://gemini.google.com/app";
 const GENERATION_TIMEOUT_MS = 240000;
+const MAX_PROMPT_LENGTH = 8000;
+const ALLOWED_ASPECT_RATIOS = new Set([
+  "1:1",
+  "9:16",
+  "3:4",
+  "4:3",
+  "16:9",
+]);
 
 let nativePort = null;
 let busy = false;
@@ -28,9 +36,36 @@ function connectNativeHost() {
     nativePort = port;
 
     port.onMessage.addListener((message) => {
-      if (message && message.type === "generate_image") {
-        void handleGeneration(message);
+      if (message?.type !== "generate_image") {
+        return;
       }
+
+      const validRequest =
+        Number.isInteger(message.id) &&
+        message.id > 0 &&
+        typeof message.prompt === "string" &&
+        message.prompt.trim().length > 0 &&
+        message.prompt.length <= MAX_PROMPT_LENGTH &&
+        (message.aspect_ratio === undefined ||
+          ALLOWED_ASPECT_RATIOS.has(message.aspect_ratio));
+
+      if (!validRequest) {
+        console.error("Ignoring an invalid OpenNanobanana generation request.");
+        if (Number.isInteger(message.id) && message.id > 0) {
+          try {
+            postToNativeHost({
+              id: message.id,
+              ok: false,
+              error: "Invalid image generation request.",
+            });
+          } catch {
+            // The native host may have disconnected while handling the request.
+          }
+        }
+        return;
+      }
+
+      void handleGeneration(message);
     });
 
     port.onDisconnect.addListener(() => {
@@ -73,7 +108,16 @@ function postToNativeHost(message) {
   nativePort.postMessage(message);
 }
 
-function waitForTabLoad(tabId, timeoutMs = 60000) {
+function waitForTabLoad(tab, timeoutMs = 60000) {
+  if (tab.status === "complete") {
+    return Promise.resolve();
+  }
+
+  const tabId = tab.id;
+  if (typeof tabId !== "number") {
+    return Promise.reject(new Error("Chrome did not return a tab ID for Gemini."));
+  }
+
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       chrome.tabs.onUpdated.removeListener(listener);
@@ -89,6 +133,24 @@ function waitForTabLoad(tabId, timeoutMs = 60000) {
     };
 
     chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs
+      .get(tabId)
+      .then((updatedTab) => {
+        if (updatedTab.status === "complete") {
+          listener(tabId, { status: "complete" });
+        }
+      })
+      .catch((error) => {
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(listener);
+        reject(
+          new Error(
+            `Could not check the Gemini tab: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          ),
+        );
+      });
   });
 }
 
@@ -105,23 +167,55 @@ async function ensureContentScript(tabId) {
 
 async function sendToContentScript(tabId, request) {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (callback, value) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      callback(value);
+    };
     const timer = setTimeout(() => {
-      reject(new Error("The Gemini content script stopped responding."));
+      finish(
+        reject,
+        new Error("The Gemini content script stopped responding."),
+      );
     }, GENERATION_TIMEOUT_MS + 30000);
 
-    chrome.tabs.sendMessage(tabId, { type: "OPENNANOBANANA_GENERATE", request }, (response) => {
-      clearTimeout(timer);
-      const error = chrome.runtime.lastError;
-      if (error) {
-        reject(new Error(`Could not talk to the Gemini tab: ${error.message}`));
-        return;
-      }
-      if (!response) {
-        reject(new Error("The Gemini content script returned no response."));
-        return;
-      }
-      resolve(response);
-    });
+    try {
+      chrome.tabs.sendMessage(
+        tabId,
+        { type: "OPENNANOBANANA_GENERATE", request },
+        (response) => {
+          const error = chrome.runtime.lastError;
+          if (error) {
+            finish(
+              reject,
+              new Error(`Could not talk to the Gemini tab: ${error.message}`),
+            );
+            return;
+          }
+          if (!response) {
+            finish(
+              reject,
+              new Error("The Gemini content script returned no response."),
+            );
+            return;
+          }
+          finish(resolve, response);
+        },
+      );
+    } catch (error) {
+      finish(
+        reject,
+        new Error(
+          `Could not talk to the Gemini tab: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        ),
+      );
+    }
   });
 }
 
@@ -149,7 +243,7 @@ async function handleGeneration(message) {
       throw new Error("Chrome did not return a tab ID for Gemini.");
     }
 
-    await waitForTabLoad(tabId);
+    await waitForTabLoad(tab);
     await ensureContentScript(tabId);
 
     progressInterval = setInterval(() => {

@@ -20,7 +20,9 @@
     "install:host": "node scripts/install.mjs",
     "package:extension": "npm run package --workspace extension",
     "setup": "npm run build && node scripts/install.mjs",
-    "test:bridge": "node scripts/test-bridge.mjs"
+    "test": "npm run test:bridge && npm run test:extension",
+    "test:bridge": "node scripts/test-bridge.mjs",
+    "test:extension": "node scripts/test-extension.mjs"
   },
   "devDependencies": {
     "puppeteer-core": "^26.0.0"

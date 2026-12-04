@@ -6,3 +6,5 @@ mcp-server/native-host.generated.sh
 test-output/
 *.log
 .DS_Store
+.agents/
+skills-lock.json

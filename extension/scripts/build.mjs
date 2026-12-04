@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +8,20 @@ const packageRoot = path.resolve(
   "..",
 );
 const distDir = path.join(packageRoot, "dist");
+
+for (const sourceFile of ["src/background.js", "src/content.js"]) {
+  const result = spawnSync(
+    process.execPath,
+    ["--check", path.join(packageRoot, sourceFile)],
+    { stdio: "inherit" },
+  );
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    throw new Error(`Syntax check failed for ${sourceFile}.`);
+  }
+}
 
 await fs.rm(distDir, { recursive: true, force: true });
 await fs.mkdir(distDir, { recursive: true });

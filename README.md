@@ -230,10 +230,10 @@ Update the selectors and accessible-name checks there, run `npm run build`, and 
 
 ```bash
 npm run build
-npm run test:bridge
+npm test
 ```
 
-`test:bridge` runs an isolated MCP/socket smoke test and does not touch the real bridge socket.
+`test:bridge` runs an isolated MCP/socket smoke test and does not touch the real bridge socket. `test:extension` checks the extension permission surface and content-script request validation.
 
 An optional development browser launcher is available:
 
