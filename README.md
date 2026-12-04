@@ -235,6 +235,14 @@ npm test
 
 `test:bridge` runs an isolated MCP/socket smoke test and does not touch the real bridge socket. `test:extension` checks the extension permission surface and content-script request validation.
 
+Run the browser E2E suite against a deterministic mock Gemini page:
+
+```bash
+npm run test:e2e
+```
+
+It requires Google Chrome and exercises image-mode selection, aspect ratios, prompt entry, canvas extraction, Gemini errors, UI drift, and request validation.
+
 An optional development browser launcher is available:
 
 ```bash

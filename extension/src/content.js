@@ -38,25 +38,39 @@
   }
 
   function accessibleText(element) {
+    const ariaLabel = element?.getAttribute("aria-label");
     const labelledBy = (element?.getAttribute("aria-labelledby") || "")
       .split(/\s+/)
       .filter(Boolean)
       .map((id) => document.getElementById(id)?.textContent || "")
-      .filter(Boolean);
-    const value =
-      element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement
-        ? element.value
-        : "";
-
-    return [
-      element?.getAttribute("aria-label"),
-      ...labelledBy,
-      value,
-      textOf(element),
-      element?.getAttribute("title"),
-    ]
       .filter(Boolean)
-      .join(" ")
+      .join(" ");
+    const isEditor =
+      element instanceof HTMLTextAreaElement ||
+      element instanceof HTMLInputElement ||
+      element?.isContentEditable === true;
+    const value = isEditor
+      ? element instanceof HTMLTextAreaElement ||
+        element instanceof HTMLInputElement
+        ? element.value
+        : textOf(element)
+      : "";
+
+    if (isEditor) {
+      return [ariaLabel, labelledBy, value]
+        .filter(Boolean)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    return (
+      ariaLabel ||
+      labelledBy ||
+      textOf(element) ||
+      element?.getAttribute("title") ||
+      ""
+    )
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -180,10 +194,14 @@
   }
 
   function findPromptBox() {
-    return (
-      document.querySelector(
+    const candidates = [
+      ...document.querySelectorAll(
         'textarea[aria-label*="prompt" i], [contenteditable="true"][role="textbox"], div.ql-editor[contenteditable="true"]',
-      ) || findByText('[role="textbox"]', "Enter a prompt")
+      ),
+    ];
+    return (
+      candidates.find(isVisible) ||
+      findByText('[role="textbox"]', "Enter a prompt")
     );
   }
 

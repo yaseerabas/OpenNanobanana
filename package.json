@@ -22,7 +22,8 @@
     "setup": "npm run build && node scripts/install.mjs",
     "test": "npm run test:bridge && npm run test:extension",
     "test:bridge": "node scripts/test-bridge.mjs",
-    "test:extension": "node scripts/test-extension.mjs"
+    "test:extension": "node scripts/test-extension.mjs",
+    "test:e2e": "npm run build --workspace extension && node tests/e2e/run.mjs"
   },
   "devDependencies": {
     "puppeteer-core": "^26.0.0"

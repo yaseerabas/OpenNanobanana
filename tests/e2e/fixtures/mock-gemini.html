@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mock Gemini</title>
+    <style>
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="tools" type="button">Upload &amp; tools</button>
+    <div id="tools-menu" role="menu" hidden>
+      <div id="create-image" role="menuitem">Create image</div>
+    </div>
+
+    <main id="composer" hidden>
+      <h1>Create images</h1>
+      <button id="aspect-ratio" type="button" aria-label="Aspect ratio">
+        Aspect ratio
+      </button>
+      <div id="aspect-menu" role="menu" hidden>
+        <div role="menuitemradio" data-ratio="1:1" aria-checked="false">1:1</div>
+        <div role="menuitemradio" data-ratio="9:16" aria-checked="false">9:16</div>
+        <div role="menuitemradio" data-ratio="3:4" aria-checked="false">3:4</div>
+        <div role="menuitemradio" data-ratio="4:3" aria-checked="false">4:3</div>
+        <div role="menuitemradio" data-ratio="16:9" aria-checked="false">16:9</div>
+      </div>
+
+      <div
+        id="editor-content"
+        role="textbox"
+        contenteditable="true"
+        aria-label="Enter a prompt"
+      ></div>
+      <textarea id="editor-textarea" aria-label="Enter a prompt" hidden></textarea>
+
+      <button id="send" type="button" aria-label="Send message">Send message</button>
+    </main>
+
+    <div id="result" aria-live="polite"></div>
+
+    <script>
+      (() => {
+        const params = new URLSearchParams(location.search);
+        const editorMode = params.get("editor") || "contenteditable";
+        const tools = document.getElementById("tools");
+        const toolsMenu = document.getElementById("tools-menu");
+        const createImage = document.getElementById("create-image");
+        const composer = document.getElementById("composer");
+        const aspectRatio = document.getElementById("aspect-ratio");
+        const aspectMenu = document.getElementById("aspect-menu");
+        const contentEditor = document.getElementById("editor-content");
+        const textareaEditor = document.getElementById("editor-textarea");
+        const send = document.getElementById("send");
+        const result = document.getElementById("result");
+        let generationCount = 0;
+
+        if (editorMode === "textarea") {
+          contentEditor.hidden = true;
+          textareaEditor.hidden = false;
+        }
+
+        if (params.get("ui") === "missing-send") {
+          send.remove();
+        }
+
+        tools.addEventListener("click", () => {
+          toolsMenu.hidden = false;
+        });
+
+        createImage.addEventListener("click", () => {
+          toolsMenu.hidden = true;
+          composer.hidden = false;
+          window.__imageModeSelected = true;
+        });
+
+        aspectRatio.addEventListener("click", () => {
+          aspectMenu.hidden = false;
+        });
+
+        for (const option of aspectMenu.querySelectorAll('[role="menuitemradio"]')) {
+          option.addEventListener("click", () => {
+            window.__selectedAspectRatio = option.dataset.ratio;
+            for (const item of aspectMenu.querySelectorAll('[role="menuitemradio"]')) {
+              item.setAttribute("aria-checked", String(item === option));
+            }
+            aspectMenu.hidden = true;
+          });
+        }
+
+        function currentEditor() {
+          return editorMode === "textarea" ? textareaEditor : contentEditor;
+        }
+
+        if (send) {
+          send.addEventListener("click", async () => {
+            const editor = currentEditor();
+            window.__enteredPrompt =
+              editorMode === "textarea" ? editor.value : editor.textContent;
+
+            if (params.get("error") === "rate-limit") {
+              const alert = document.createElement("div");
+              alert.setAttribute("role", "alert");
+              alert.textContent = "You've reached your limit";
+              result.append(alert);
+              return;
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, 50));
+
+            generationCount += 1;
+            const canvas = document.createElement("canvas");
+            canvas.width = 512;
+            canvas.height = 512;
+            const context = canvas.getContext("2d");
+            context.fillStyle = `hsl(${generationCount * 47} 70% 60%)`;
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.fillStyle = "#1f2937";
+            context.fillRect(128, 128, 256, 256);
+
+            const image = document.createElement("img");
+            image.alt = "Generated image";
+            image.src = canvas.toDataURL("image/png");
+            document.body.append(image);
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>
